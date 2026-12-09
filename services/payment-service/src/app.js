@@ -78,6 +78,7 @@ export function createPaymentApp({
   apiKey,
   webhookSecret,
   webhookUrl,
+  frontendUrl,
   webhook = {},
   nowSeconds = () => Math.floor(Date.now() / 1000),
   log = (line) => console.log(line),
@@ -178,6 +179,16 @@ export function createPaymentApp({
     };
   }
 
+  function setCors(req, res) {
+    if (req.headers.origin === frontendUrl) {
+      res.setHeader('access-control-allow-origin', frontendUrl);
+      res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+      res.setHeader('access-control-allow-headers', 'Content-Type, Authorization, Idempotency-Key');
+      res.setHeader('access-control-max-age', '600');
+    }
+    res.setHeader('vary', 'Origin');
+  }
+
   async function route(req) {
     const { pathname } = new URL(req.url, 'http://localhost');
     const method = req.method;
@@ -209,7 +220,13 @@ export function createPaymentApp({
   }
 
   async function handler(req, res) {
+    setCors(req, res);
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204).end();
+      log(`${req.method} ${path} 204`);
+      return;
+    }
     let status;
     let payload;
     try {
