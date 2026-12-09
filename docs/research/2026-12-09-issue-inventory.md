@@ -1,6 +1,6 @@
 # Issue inventory: Pinecone storefront checkout exercise
 
-Date: 2026-12-09. Scope: read-only research, no service code. Sources: `SPEC.md` (S), `README.md`, `data/*`, `tests/acceptance/*.test.mjs` (T-NN), `tests/lib/helpers.mjs`.
+Date: 2026-12-09. Scope: read-only research written before any service code. The decisions in [SOLUTION.md](../../SOLUTION.md) govern the delivered behavior wherever a recommendation here differs. Sources: `SPEC.md` (S), `README.md`, `data/*`, `tests/acceptance/*.test.mjs` (T-NN), `tests/lib/helpers.mjs`.
 Citation form: `products.csv L15 / rec 14` = physical file line / data-record number (header excluded). Only rec 30 spans several lines (L31-34, an embedded newline and `""Perfect""`), so for lines after L34, rec = line - 4. Customers and plans have no multi-line fields (rec = line - 1).
 All signature results below were computed with `node` HMAC-SHA256 over `"<t>.<body>"`, secret `whsec_legacy_pinecone_2025`.
 

@@ -26,7 +26,7 @@ The backend records the payment ID and its owner before giving the browser the c
 
 ## Decisions and assumptions
 
-Each row is a default, to confirm with the store owner.
+Each row is a default, to confirm with the store owner. The row-level analysis behind them (every rejected or flagged data row, signature checks on the legacy log, the per-customer replay) is in [docs/research/2026-12-09-issue-inventory.md](docs/research/2026-12-09-issue-inventory.md).
 
 | Decision | Default and reason |
 | --- | --- |
@@ -91,4 +91,4 @@ Other findings were checked against the frozen source and scoped as follows:
 - Multiple pending memberships can be paid before the active-subscription check closes new signups. Production needs a customer-level checkout policy to prevent duplicate charges. Protect admin and migration operations and require private credentials at startup before deployment. The exercise defaults are public test credentials.
 - The membership snapshot shows the final state and the report snapshot shows the product rows. The preceding table identifies which observations came from live interaction. Workshop shipping, membership benefits and an emailed receipt are unverified copy assumptions. The exercise implements payment and entitlement only.
 - Kept the two isolated service fixtures for independent milestone runs. The frontend fixture serves example data and the payment fixture is a test-only simulator. Neither is launched by the store. Kept the missing-service launcher branch, unused store arguments and customer fields, rejection-grouping helper and placeholder files outside the bounded integration fixes.
-- The backend supplies a new per-order or per-subscription key but sends only one create request. The processor's replay guarantee applies to reuse of that same key. Recovery after an ambiguous transport failure belongs with durable reconciliation. The inventory's preliminary pending-status and Q6 references are historical. D8 and D9 in the milestone contracts govern the delivered behavior. GIFT-CARD-100's description remains visible pending owner cleanup per D6.
+- The backend supplies a new per-order or per-subscription key but sends only one create request. The processor's replay guarantee applies to reuse of that same key. Recovery after an ambiguous transport failure belongs with durable reconciliation. Where the inventory's preliminary recommendations differ (a `pending` status for unpaid legacy customers, Q6), D8 and D9 above govern the delivered behavior. GIFT-CARD-100's description remains visible pending owner cleanup per D6.
