@@ -50,6 +50,30 @@ const publicOrder = (order, withSecret) => ({
   payment: withSecret ? { ...order.payment } : { id: order.payment.id },
 });
 
+// A subscription's status is the fold of its own unique events in `created` order (arrival order on a tie).
+export function foldSubscriptionStatus(events, { amount_cents, currency }) {
+  let status = 'pending';
+  const ordered = [...events].sort((a, b) => a.created - b.created || a.arrival - b.arrival);
+  for (const evt of ordered) {
+    if (evt.type === 'payment.succeeded') {
+      if (evt.data.amount_cents === amount_cents && evt.data.currency === currency) status = 'active';
+    } else if (evt.type === 'payment.failed') {
+      if (status !== 'active') status = 'payment_failed';
+    } else if (evt.type === 'payment.refunded') status = 'canceled';
+  }
+  return status;
+}
+
+const publicSubscription = (sub, withSecret) => ({
+  subscription_id: sub.subscription_id,
+  status: sub.status,
+  customer_email: sub.customer_email,
+  plan_id: sub.plan_id,
+  amount_cents: sub.amount_cents,
+  currency: sub.currency,
+  ...(sub.payment ? { payment: withSecret ? { ...sub.payment } : { id: sub.payment.id } } : {}),
+});
+
 export function createStore({ products, plans, gateway }) {
   const sellable = (sku) => {
     const product = products.get(canonicalSku(sku));
@@ -64,6 +88,16 @@ export function createStore({ products, plans, gateway }) {
   const orders = new Map();
   // Event ids that have taken effect; each takes effect at most once.
   const processedEvents = new Set();
+  let arrivals = 0;
+  const subscriptions = new Map();
+  let subscriptionSeq = 0; // creation order, for "most recent"
+  const subscriptionsOf = (email) => [...subscriptions.values()].filter((s) => s.customer_email === email);
+  const latestSubscription = (email) => subscriptionsOf(email).sort((a, b) => b.seq - a.seq)[0] ?? null;
+
+  function addSubscriptionEvent(sub, evt) {
+    sub.events.push({ ...evt, arrival: ++arrivals });
+    sub.status = foldSubscriptionStatus(sub.events, sub);
+  }
 
   function applyOrderEvent(order, evt) {
     if (order.status !== 'pending_payment') return 'order is already settled'; // D10: paid and payment_failed are terminal
@@ -186,8 +220,40 @@ export function createStore({ products, plans, gateway }) {
       processedEvents.add(evt.id);
       const owner = paymentOwners.get(evt.data.payment_id);
       if (!owner) return { outcome: 'ignored', reason: `unknown payment ${evt.data.payment_id}` };
-      const problem = owner.kind === 'order' ? applyOrderEvent(orders.get(owner.id), evt) : null;
+      let problem = null;
+      if (owner.kind === 'order') problem = applyOrderEvent(orders.get(owner.id), evt);
+      else addSubscriptionEvent(subscriptions.get(owner.id), evt);
       return problem ? { outcome: 'ignored', reason: problem } : { outcome: 'applied' };
+    },
+    async createSubscription(body) {
+      const customer_email = requireEmail(body.customer_email);
+      if (typeof body.plan_id !== 'string' || !body.plan_id.trim()) throw badRequest('plan_id is required');
+      const plan = plans.get(body.plan_id.trim());
+      if (!plan || !plan.active) throw new HttpError(404, 'plan_not_found', `No plan for sale with id ${body.plan_id}`);
+      if (subscriptionsOf(customer_email).some((s) => s.status === 'active'))
+        throw new HttpError(409, 'already_subscribed', `${customer_email} already has an active subscription`);
+      const sub = {
+        subscription_id: newId('sub'),
+        status: 'pending',
+        customer_email,
+        plan_id: plan.plan_id,
+        amount_cents: plan.price_cents,
+        currency: plan.currency,
+        events: [],
+      };
+      sub.payment = await createPayment(
+        { amount_cents: sub.amount_cents, currency: sub.currency, description: `Subscription ${sub.subscription_id} (${plan.plan_id})`, metadata: { subscription_id: sub.subscription_id } },
+        `subscription-${sub.subscription_id}`,
+      );
+      sub.seq = ++subscriptionSeq;
+      subscriptions.set(sub.subscription_id, sub);
+      paymentOwners.set(sub.payment.id, { kind: 'subscription', id: sub.subscription_id });
+      return publicSubscription(sub, true);
+    },
+    customerSubscription(rawEmail) {
+      const customer_email = canonicalEmail(rawEmail);
+      const sub = latestSubscription(customer_email);
+      return sub ? { customer_email, status: sub.status, plan_id: sub.plan_id } : { customer_email, status: 'none', plan_id: null };
     },
     listPlans: () => [...plans.values()].filter((p) => p.active).map(publicPlan),
   };
