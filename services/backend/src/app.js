@@ -14,6 +14,8 @@ export function createBackend({ dataDir, gateway, webhookSecret, legacySecret, f
     ['GET', /^\/health$/, () => [200, { status: 'ok' }]],
     ['GET', /^\/products$/, () => [200, store.listProducts()]],
     ['GET', /^\/products\/([^/]+)$/, ({ params }) => [200, store.getProduct(params[0])]],
+    ['POST', /^\/products$/, ({ json }) => [201, store.addProduct(json())]],
+    ['POST', /^\/products\/([^/]+)\/restock$/, ({ params, json }) => [200, store.restock(params[0], json())]],
     ['GET', /^\/plans$/, () => [200, store.listPlans()]],
     ['GET', /^\/admin\/import-report$/, () => [200, importReport]],
   ];
