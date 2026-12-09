@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Membership · Pinecone Supply Co.</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/config.js"></script>
+  <script type="module" src="/subscribe.js"></script>
+</head>
+<body>
+  <header id="site-header"></header>
+  <main>
+    <div class="page-head">
+      <h1>Pinecone membership</h1>
+      <p>Members get trail guides, early access to new gear and free repairs. Pick a plan to join.</p>
+    </div>
+    <div class="layout-2">
+      <section class="panel" aria-labelledby="plans-heading">
+        <h2 id="plans-heading">Choose a plan</h2>
+        <div id="plans" aria-busy="true"><p class="empty">Loading plans…</p></div>
+      </section>
+      <section class="panel" aria-labelledby="join-heading">
+        <h2 id="join-heading">Join</h2>
+        <form id="subscribe-form" novalidate>
+          <div class="field">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="email" required placeholder="sam@example.com">
+          </div>
+          <div class="field">
+            <label for="card">Card number <span class="hint">Test card 4242 4242 4242 4242</span></label>
+            <input id="card" name="card" inputmode="numeric" autocomplete="cc-number" required placeholder="4242 4242 4242 4242">
+          </div>
+          <button class="button" type="submit" id="join-button">Subscribe</button>
+        </form>
+        <div id="result" class="stack" aria-live="polite" style="margin-top:16px"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

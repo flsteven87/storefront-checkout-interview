@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · Pinecone Supply Co.</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/config.js"></script>
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+  <header id="site-header"></header>
+  <main>
+    <div class="page-head">
+      <h1>Store admin</h1>
+      <p>Add products, restock them, and check what the catalog import accepted and rejected.</p>
+    </div>
+    <div class="layout-2">
+      <section class="panel" aria-labelledby="add-heading">
+        <h2 id="add-heading">Add a product</h2>
+        <form id="add-form" novalidate>
+          <div class="field-row">
+            <div class="field"><label for="sku">SKU</label><input id="sku" name="sku" required placeholder="MUG-NEW-01"></div>
+            <div class="field"><label for="category">Category <span class="hint">optional</span></label><input id="category" name="category" placeholder="kitchen"></div>
+          </div>
+          <div class="field"><label for="name">Name</label><input id="name" name="name" required placeholder="New Mug"></div>
+          <div class="field"><label for="description">Description <span class="hint">optional</span></label><textarea id="description" name="description" rows="2"></textarea></div>
+          <div class="field-row">
+            <div class="field"><label for="price">Price (USD)</label><input id="price" name="price" inputmode="decimal" required placeholder="18.00"></div>
+            <div class="field"><label for="inventory">Stock</label><input id="inventory" name="inventory" inputmode="numeric" required placeholder="25"></div>
+          </div>
+          <button class="button" type="submit">Add product</button>
+        </form>
+        <div id="add-result" aria-live="polite" style="margin-top:16px"></div>
+      </section>
+      <section class="panel" aria-labelledby="restock-heading">
+        <h2 id="restock-heading">Restock</h2>
+        <form id="restock-form" novalidate>
+          <div class="field">
+            <label for="restock-sku">SKU</label>
+            <input id="restock-sku" name="sku" list="sku-list" required placeholder="Start typing a SKU">
+            <datalist id="sku-list"></datalist>
+          </div>
+          <div class="field"><label for="quantity">Units to add</label><input id="quantity" name="quantity" inputmode="numeric" required placeholder="10"></div>
+          <button class="button" type="submit">Restock</button>
+        </form>
+        <div id="restock-result" aria-live="polite" style="margin-top:16px"></div>
+      </section>
+    </div>
+    <section class="panel" aria-labelledby="report-heading" style="margin-top:28px">
+      <div class="card-foot" style="margin-bottom:12px">
+        <h2 id="report-heading" style="margin:0">Import report</h2>
+        <button class="button button-secondary" type="button" id="reload-report">Reload</button>
+      </div>
+      <div id="report" aria-busy="true"><p class="empty">Loading the import report…</p></div>
+    </section>
+  </main>
+</body>
+</html>

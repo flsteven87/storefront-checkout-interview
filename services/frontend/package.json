@@ -1,0 +1,13 @@
+{
+  "name": "frontend",
+  "private": true,
+  "type": "module",
+  "description": "Storefront pages: shop, checkout, subscribe and admin",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "scripts": {
+    "start": "node main.js",
+    "test": "node --test test/*.test.mjs"
+  }
+}

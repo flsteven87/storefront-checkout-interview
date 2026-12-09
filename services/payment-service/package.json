@@ -1,0 +1,13 @@
+{
+  "name": "payment-service",
+  "private": true,
+  "type": "module",
+  "description": "Fake payment processor: confirms test cards and sends signed webhooks",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.mjs"
+  }
+}
