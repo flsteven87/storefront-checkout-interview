@@ -1,0 +1,10 @@
+{
+  "name": "backend",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.10" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  }
+}
