@@ -1,4 +1,5 @@
 // In-memory store and the business rules of SPEC 3: catalog, orders, subscriptions.
+import { randomBytes } from 'node:crypto';
 import { canonicalSku, isCanonicalSku } from './catalog.js';
 
 export class HttpError extends Error {
@@ -28,11 +29,52 @@ const optionalText = (value, field) => {
   return value;
 };
 
-export function createStore({ products, plans }) {
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const canonicalEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
+export const isEmail = (email) => EMAIL.test(email);
+const newId = (prefix) => `${prefix}_${randomBytes(8).toString('hex')}`;
+
+function requireEmail(value) {
+  const email = canonicalEmail(value);
+  if (!isEmail(email)) throw badRequest('customer_email must be a valid email address');
+  return email;
+}
+
+const publicOrder = (order, withSecret) => ({
+  order_id: order.order_id,
+  status: order.status,
+  customer_email: order.customer_email,
+  items: order.items.map(({ sku, quantity, unit_price_cents }) => ({ sku, quantity, unit_price_cents })),
+  amount_cents: order.amount_cents,
+  currency: order.currency,
+  payment: withSecret ? { ...order.payment } : { id: order.payment.id },
+});
+
+export function createStore({ products, plans, gateway }) {
   const sellable = (sku) => {
     const product = products.get(canonicalSku(sku));
     return product && product.status === 'active' ? product : null;
   };
+  // Units held by orders that are not paid yet (D7). `inventory` itself drops only when an order is paid.
+  const reserved = new Map();
+  const available = (product) => product.inventory - (reserved.get(product.sku) ?? 0);
+  const changeReservation = (items, delta) => {
+    for (const { sku, quantity } of items) reserved.set(sku, (reserved.get(sku) ?? 0) + delta * quantity);
+  };
+  const orders = new Map();
+  // payment.id -> what it pays for. Webhook events are correlated through this map only.
+  const paymentOwners = new Map();
+
+  async function createPayment(request, idempotencyKey) {
+    try {
+      const payment = await gateway.createPayment(request, idempotencyKey);
+      if (typeof payment?.id !== 'string' || typeof payment.client_secret !== 'string') throw new Error('payment response without id');
+      return { id: payment.id, client_secret: payment.client_secret };
+    } catch (err) {
+      console.error(`[backend] creating a payment failed: ${err.message}`);
+      throw new HttpError(502, 'payment_service_unavailable', 'The payment service could not create the payment; please try again');
+    }
+  }
 
   return {
     listProducts: () => [...products.values()].filter((p) => p.status === 'active').map(publicProduct),
@@ -70,6 +112,54 @@ export function createStore({ products, plans }) {
       product.inventory += body.quantity;
       product.updated_at = new Date().toISOString();
       return publicProduct(product);
+    },
+    async createOrder(body) {
+      const customer_email = requireEmail(body.customer_email);
+      if (!Array.isArray(body.items) || body.items.length === 0) throw badRequest('items must be a non-empty list');
+      const quantities = new Map();
+      for (const item of body.items) {
+        if (typeof item !== 'object' || item === null || typeof item.sku !== 'string') throw badRequest('every item needs a sku');
+        if (!isPositiveInt(item.quantity)) throw badRequest('every item quantity must be a JSON integer greater than 0');
+        const sku = canonicalSku(item.sku);
+        quantities.set(sku, (quantities.get(sku) ?? 0) + item.quantity);
+      }
+      const items = [];
+      for (const [sku, quantity] of quantities) {
+        const product = sellable(sku);
+        if (!product) throw new HttpError(404, 'product_not_found', `No product for sale under SKU ${sku}`);
+        items.push({ sku: product.sku, quantity, unit_price_cents: product.price_cents, product });
+      }
+      for (const { product, quantity } of items) {
+        if (quantity > available(product))
+          throw new HttpError(409, 'insufficient_inventory', `Only ${Math.max(available(product), 0)} left of ${product.sku}`);
+      }
+      // Check and reserve with no await in between, so concurrent orders cannot both take the last unit.
+      changeReservation(items, +1);
+      const order = {
+        order_id: newId('ord'),
+        status: 'pending_payment',
+        customer_email,
+        items,
+        amount_cents: items.reduce((sum, i) => sum + i.quantity * i.unit_price_cents, 0),
+        currency: 'USD',
+      };
+      try {
+        order.payment = await createPayment(
+          { amount_cents: order.amount_cents, currency: 'USD', description: `Order ${order.order_id}`, metadata: { order_id: order.order_id } },
+          `order-${order.order_id}`,
+        );
+      } catch (err) {
+        changeReservation(items, -1);
+        throw err;
+      }
+      orders.set(order.order_id, order);
+      paymentOwners.set(order.payment.id, { kind: 'order', id: order.order_id });
+      return publicOrder(order, true);
+    },
+    getOrder(orderId) {
+      const order = orders.get(orderId);
+      if (!order) throw new HttpError(404, 'order_not_found', `No order ${orderId}`);
+      return publicOrder(order, false);
     },
     listPlans: () => [...plans.values()].filter((p) => p.active).map(publicPlan),
   };

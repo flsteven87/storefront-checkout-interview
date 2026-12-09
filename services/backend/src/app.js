@@ -16,6 +16,8 @@ export function createBackend({ dataDir, gateway, webhookSecret, legacySecret, f
     ['GET', /^\/products\/([^/]+)$/, ({ params }) => [200, store.getProduct(params[0])]],
     ['POST', /^\/products$/, ({ json }) => [201, store.addProduct(json())]],
     ['POST', /^\/products\/([^/]+)\/restock$/, ({ params, json }) => [200, store.restock(params[0], json())]],
+    ['POST', /^\/orders$/, async ({ json }) => [201, await store.createOrder(json())]],
+    ['GET', /^\/orders\/([^/]+)$/, ({ params }) => [200, store.getOrder(params[0])]],
     ['GET', /^\/plans$/, () => [200, store.listPlans()]],
     ['GET', /^\/admin\/import-report$/, () => [200, importReport]],
   ];
