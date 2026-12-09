@@ -5,6 +5,8 @@ const port = Number(env.PORT ?? 4242);
 
 const app = createPaymentApp({
   apiKey: env.PAYMENT_API_KEY ?? 'sk_test_pinecone_local',
+  webhookSecret: env.PAYMENT_WEBHOOK_SECRET ?? 'whsec_test_pinecone_local',
+  webhookUrl: env.WEBHOOK_URL ?? 'http://localhost:4000/webhooks/payments',
 });
 
 const server = app.server();

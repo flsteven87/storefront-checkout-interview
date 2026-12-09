@@ -1,11 +1,14 @@
 // Test fixture: a payment service on a free port, with helpers to create and confirm payments.
 import { createPaymentApp } from '../src/app.js';
-import { API_KEY, listen } from './receiver.mjs';
+import { API_KEY, SECRET, listen } from './receiver.mjs';
 
-export async function startService(t, options = {}) {
+export async function startService(t, receiverUrl = 'http://127.0.0.1:9/unused', options = {}) {
   const logs = [];
   const app = createPaymentApp({
     apiKey: API_KEY,
+    webhookSecret: SECRET,
+    webhookUrl: receiverUrl,
+    webhook: { baseDelayMs: 5, timeoutMs: 200, retries: 1 },
     nowSeconds: options.nowSeconds,
     log: (line) => logs.push(line),
   });

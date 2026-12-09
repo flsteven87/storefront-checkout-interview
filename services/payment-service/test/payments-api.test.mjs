@@ -17,6 +17,7 @@ test('the full card number never appears in a response, a GET or the logs', asyn
     assert.equal(read.json.card_last4, card.slice(-4));
     assert.equal(read.json.client_secret, undefined, 'GET does not hand out the client secret');
   }
+  await svc.app.settle();
   assert.ok(svc.logs.some((line) => line.includes('/confirm')), 'confirm requests are logged');
   assert.doesNotMatch(svc.logs.join('\n'), FULL_CARD);
 });

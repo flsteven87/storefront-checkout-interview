@@ -1,16 +1,17 @@
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createWebhookSender } from './webhooks.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
 // SPEC 4 test cards. Any other 16 digits is declined.
 const TEST_CARDS = {
-  '4242424242424242': { status: 'succeeded', failure_reason: null },
-  '4000000000000002': { status: 'failed', failure_reason: 'card_declined' },
-  '4000000000009995': { status: 'failed', failure_reason: 'insufficient_funds' },
-  '4000000000000077': { status: 'succeeded', failure_reason: null },
+  '4242424242424242': { status: 'succeeded', failure_reason: null, deliveries: 1 },
+  '4000000000000002': { status: 'failed', failure_reason: 'card_declined', deliveries: 1 },
+  '4000000000009995': { status: 'failed', failure_reason: 'insufficient_funds', deliveries: 1 },
+  '4000000000000077': { status: 'succeeded', failure_reason: null, deliveries: 2 },
 };
-const OTHER_CARD = { status: 'failed', failure_reason: 'card_declined' };
+const OTHER_CARD = { status: 'failed', failure_reason: 'card_declined', deliveries: 1 };
 
 const newId = (prefix) => `${prefix}_${randomBytes(12).toString('hex')}`;
 
@@ -75,11 +76,16 @@ function publicView(p) {
 
 export function createPaymentApp({
   apiKey,
+  webhookSecret,
+  webhookUrl,
+  webhook = {},
   nowSeconds = () => Math.floor(Date.now() / 1000),
   log = (line) => console.log(line),
 }) {
   const payments = new Map();
   const idempotencyKeys = new Map();
+  const sender = createWebhookSender({ url: webhookUrl, secret: webhookSecret, nowSeconds, log, ...webhook });
+  const pendingDeliveries = new Set();
 
   function requireApiKey(req) {
     const header = req.headers.authorization ?? '';
@@ -141,6 +147,26 @@ export function createPaymentApp({
     payment.status = outcome.status;
     payment.failure_reason = outcome.failure_reason;
     payment.card_last4 = digits.slice(-4);
+
+    const event = {
+      id: newId('evt'),
+      type: outcome.status === 'succeeded' ? 'payment.succeeded' : 'payment.failed',
+      created: nowSeconds(),
+      data: {
+        payment_id: payment.id,
+        status: payment.status,
+        amount_cents: payment.amount_cents,
+        currency: payment.currency,
+        failure_reason: payment.failure_reason,
+        metadata: payment.metadata,
+      },
+    };
+    const rawBody = JSON.stringify(event);
+    for (let i = 0; i < outcome.deliveries; i += 1) {
+      const delivery = sender.deliver(event.id, rawBody);
+      pendingDeliveries.add(delivery);
+      delivery.finally(() => pendingDeliveries.delete(delivery));
+    }
 
     return {
       id: payment.id,
@@ -205,5 +231,7 @@ export function createPaymentApp({
   return {
     handler,
     server: () => createServer(handler),
+    /** Resolves when every webhook delivery started so far has finished (for tests and shutdown). */
+    settle: () => Promise.allSettled([...pendingDeliveries]),
   };
 }
