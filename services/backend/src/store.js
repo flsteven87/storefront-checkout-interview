@@ -62,6 +62,24 @@ export function createStore({ products, plans, gateway }) {
     for (const { sku, quantity } of items) reserved.set(sku, (reserved.get(sku) ?? 0) + delta * quantity);
   };
   const orders = new Map();
+  // Event ids that have taken effect; each takes effect at most once.
+  const processedEvents = new Set();
+
+  function applyOrderEvent(order, evt) {
+    if (order.status !== 'pending_payment') return 'order is already settled'; // D10: paid and payment_failed are terminal
+    const { amount_cents, currency } = evt.data;
+    if (evt.type === 'payment.succeeded') {
+      if (amount_cents !== order.amount_cents || currency !== order.currency)
+        return `amount ${amount_cents} ${currency} does not match the order's ${order.amount_cents} ${order.currency}`;
+      changeReservation(order.items, -1);
+      for (const { product, quantity } of order.items) product.inventory -= quantity;
+      order.status = 'paid';
+    } else if (evt.type === 'payment.failed') {
+      changeReservation(order.items, -1);
+      order.status = 'payment_failed';
+    } else return `event type ${evt.type} does not apply to orders`;
+    return null;
+  }
   // payment.id -> what it pays for. Webhook events are correlated through this map only.
   const paymentOwners = new Map();
 
@@ -160,6 +178,16 @@ export function createStore({ products, plans, gateway }) {
       const order = orders.get(orderId);
       if (!order) throw new HttpError(404, 'order_not_found', `No order ${orderId}`);
       return publicOrder(order, false);
+    },
+    // Applies one validly signed event. Synchronous from the duplicate check to the state change, so two
+    // concurrent deliveries of one event cannot both take effect.
+    receiveEvent(evt) {
+      if (processedEvents.has(evt.id)) return { outcome: 'duplicate' };
+      processedEvents.add(evt.id);
+      const owner = paymentOwners.get(evt.data.payment_id);
+      if (!owner) return { outcome: 'ignored', reason: `unknown payment ${evt.data.payment_id}` };
+      const problem = owner.kind === 'order' ? applyOrderEvent(orders.get(owner.id), evt) : null;
+      return problem ? { outcome: 'ignored', reason: problem } : { outcome: 'applied' };
     },
     listPlans: () => [...plans.values()].filter((p) => p.active).map(publicPlan),
   };

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { importPlans, importProducts } from './catalog.js';
+import { signatureProblem } from './signature.js';
 import { createStore, HttpError } from './store.js';
 
 export function createBackend({ dataDir, gateway, webhookSecret, legacySecret, frontendUrl = 'http://localhost:3000', now = () => Date.now() }) {
@@ -20,6 +21,14 @@ export function createBackend({ dataDir, gateway, webhookSecret, legacySecret, f
     ['GET', /^\/orders\/([^/]+)$/, ({ params }) => [200, store.getOrder(params[0])]],
     ['GET', /^\/plans$/, () => [200, store.listPlans()]],
     ['GET', /^\/admin\/import-report$/, () => [200, importReport]],
+    ['POST', /^\/webhooks\/payments$/, ({ raw, headers }) => {
+      const problem = signatureProblem(raw, headers['x-payment-signature'], webhookSecret, { nowSec: Math.floor(now() / 1000) });
+      if (problem) throw new HttpError(401, 'invalid_signature', problem);
+      const evt = parseEvent(raw);
+      const result = store.receiveEvent(evt);
+      if (result.reason) console.warn(`[backend] webhook ${evt.id} (${evt.type}) changed nothing: ${result.reason}`);
+      return [200, { received: true }];
+    }],
   ];
 
   async function handle(req, res) {
@@ -69,6 +78,14 @@ function parseJson(raw) {
   } catch {
     throw new HttpError(400, 'invalid_json', 'The request body must be a JSON object');
   }
+}
+
+// Only called after the signature is verified on the raw bytes.
+function parseEvent(raw) {
+  const evt = parseJson(raw);
+  if (typeof evt.id !== 'string' || typeof evt.type !== 'string' || !Number.isFinite(evt.created) || typeof evt.data !== 'object' || evt.data === null)
+    throw new HttpError(400, 'malformed_event', 'The event needs id, type, created and data');
+  return evt;
 }
 
 function send(res, status, body) {
