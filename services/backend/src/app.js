@@ -1,0 +1,73 @@
+// HTTP layer of the store API: routing, JSON bodies, CORS and the SPEC 8 error shape.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { importPlans, importProducts } from './catalog.js';
+import { createStore, HttpError } from './store.js';
+
+export function createBackend({ dataDir, gateway, webhookSecret, legacySecret, frontendUrl = 'http://localhost:3000', now = () => Date.now() }) {
+  const productImport = importProducts(readFileSync(join(dataDir, 'products.csv'), 'utf8'));
+  const planImport = importPlans(readFileSync(join(dataDir, 'plans.csv'), 'utf8'));
+  const store = createStore({ products: productImport.products, plans: planImport.plans, gateway, webhookSecret, legacySecret, dataDir, now });
+  const importReport = { products: productImport.report, plans: planImport.report };
+
+  const routes = [
+    ['GET', /^\/health$/, () => [200, { status: 'ok' }]],
+    ['GET', /^\/products$/, () => [200, store.listProducts()]],
+    ['GET', /^\/products\/([^/]+)$/, ({ params }) => [200, store.getProduct(params[0])]],
+    ['GET', /^\/plans$/, () => [200, store.listPlans()]],
+    ['GET', /^\/admin\/import-report$/, () => [200, importReport]],
+  ];
+
+  async function handle(req, res) {
+    res.setHeader('Access-Control-Allow-Origin', frontendUrl);
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Idempotency-Key');
+      res.setHeader('Access-Control-Max-Age', '600');
+      res.writeHead(204).end();
+      return;
+    }
+    try {
+      const path = new URL(req.url, 'http://localhost').pathname;
+      const route = routes.find(([method, pattern]) => method === req.method && pattern.test(path));
+      if (!route) throw new HttpError(404, 'not_found', `No route for ${req.method} ${path}`);
+      const params = route[1].exec(path).slice(1).map(decodeURIComponent);
+      const raw = await readBody(req);
+      const [status, body] = await route[2]({ params, raw, headers: req.headers, json: () => parseJson(raw) });
+      send(res, status, body);
+    } catch (err) {
+      if (err instanceof HttpError) send(res, err.status, { error: { code: err.code, message: err.message } });
+      else {
+        console.error('[backend] unexpected error:', err);
+        send(res, 500, { error: { code: 'internal_error', message: 'Something went wrong on our side' } });
+      }
+    }
+  }
+
+  return { handle, store };
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function parseJson(raw) {
+  try {
+    const value = JSON.parse(raw.toString('utf8'));
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('not an object');
+    return value;
+  } catch {
+    throw new HttpError(400, 'invalid_json', 'The request body must be a JSON object');
+  }
+}
+
+function send(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
