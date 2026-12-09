@@ -1,3 +1,4 @@
+import { ServerResponse } from "node:http";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startService } from './service.mjs';
@@ -53,4 +54,15 @@ test('errors use the SPEC 8 shape and a body that is not JSON is a 400', async (
   });
   assert.equal(notJson.status, 400);
   assert.equal((await notJson.json()).error.code, 'invalid_json');
+});
+
+test('a request-target parsing failure returns a JSON client error', async (t) => {
+  const svc = await startService(t);
+  const req = { method: 'GET', headers: {}, url: { toString() { throw new TypeError('simulated invalid URL'); } } };
+  const res = new ServerResponse(req);
+  let body;
+  res.end = (value) => { body = JSON.parse(value); };
+  await svc.app.handler(req, res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(body.error.code, 'invalid_url');
 });

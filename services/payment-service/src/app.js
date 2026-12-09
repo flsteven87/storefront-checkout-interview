@@ -189,8 +189,7 @@ export function createPaymentApp({
     res.setHeader('vary', 'Origin');
   }
 
-  async function route(req) {
-    const { pathname } = new URL(req.url, 'http://localhost');
+  async function route(req, pathname) {
     const method = req.method;
 
     if (method === 'GET' && pathname === '/health') return [200, { status: 'ok' }];
@@ -221,7 +220,15 @@ export function createPaymentApp({
 
   async function handler(req, res) {
     setCors(req, res);
-    const path = new URL(req.url, 'http://localhost').pathname;
+    let path;
+    try {
+      path = new URL(req.url, 'http://localhost').pathname;
+    } catch {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({
+        error: { code: 'invalid_url', message: 'Invalid request URL' },
+      }));
+      return;
+    }
     if (req.method === 'OPTIONS') {
       res.writeHead(204).end();
       log(`${req.method} ${path} 204`);
@@ -230,7 +237,7 @@ export function createPaymentApp({
     let status;
     let payload;
     try {
-      [status, payload] = await route(req);
+      [status, payload] = await route(req, path);
     } catch (err) {
       if (!(err instanceof HttpError)) log(`internal error: ${err.stack ?? err}`);
       status = err instanceof HttpError ? err.status : 500;

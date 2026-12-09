@@ -21,7 +21,13 @@ export function createFrontendServer({ backendUrl, paymentUrl }) {
   const configJs = `window.STORE_CONFIG = ${JSON.stringify({ backendUrl, paymentUrl })};\n`;
 
   return createServer(async (req, res) => {
-    const { pathname } = new URL(req.url, 'http://localhost');
+    let pathname;
+    try {
+      pathname = new URL(req.url, 'http://localhost').pathname;
+    } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('Invalid request URL');
+      return;
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { allow: 'GET, HEAD' }).end();
       return;

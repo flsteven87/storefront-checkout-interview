@@ -1,3 +1,4 @@
+import { ServerResponse } from "node:http";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFrontendServer } from '../server.js';
@@ -39,4 +40,13 @@ test('scripts and styles are served; anything else is a 404', async (t) => {
   for (const path of ['/nope', '/../package.json', '/%2e%2e/server.js', '/server.js']) {
     assert.equal((await fetch(base + path)).status, 404, path);
   }
+});
+
+test('a request-target parsing failure returns a client error', async () => {
+  const server = createFrontendServer({});
+  const req = { method: 'GET', url: { toString() { throw new TypeError('simulated invalid URL'); } } };
+  const res = new ServerResponse(req);
+  await server.listeners('request')[0](req, res);
+  assert.equal(res.statusCode, 400);
+  assert.ok(res.writableEnded);
 });
