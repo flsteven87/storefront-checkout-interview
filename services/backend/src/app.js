@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { importPlans, importProducts } from './catalog.js';
+import { planLegacyMigration } from './legacy.js';
 import { signatureProblem } from './signature.js';
 import { createStore, HttpError } from './store.js';
 
@@ -23,6 +24,16 @@ export function createBackend({ dataDir, gateway, webhookSecret, legacySecret, f
     ['GET', /^\/customers\/([^/]+)\/subscription$/, ({ params }) => [200, store.customerSubscription(params[0])]],
     ['GET', /^\/plans$/, () => [200, store.listPlans()]],
     ['GET', /^\/admin\/import-report$/, () => [200, importReport]],
+    ['POST', /^\/admin\/migrations\/legacy$/, () => {
+      const migration = planLegacyMigration({
+        customersCsv: readFileSync(join(dataDir, 'customers.csv'), 'utf8'),
+        eventsJsonl: readFileSync(join(dataDir, 'legacy_payment_events.jsonl'), 'utf8'),
+        plans: planImport.plans,
+        secret: legacySecret,
+      });
+      store.applyLegacyMigration(migration);
+      return [200, migration.report];
+    }],
     ['POST', /^\/webhooks\/payments$/, ({ raw, headers }) => {
       const problem = signatureProblem(raw, headers['x-payment-signature'], webhookSecret, { nowSec: Math.floor(now() / 1000) });
       if (problem) throw new HttpError(401, 'invalid_signature', problem);

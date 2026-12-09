@@ -90,6 +90,7 @@ export function createStore({ products, plans, gateway }) {
   const processedEvents = new Set();
   let arrivals = 0;
   const subscriptions = new Map();
+  const customers = new Map(); // migrated old-store customers by email
   let subscriptionSeq = 0; // creation order, for "most recent"
   const subscriptionsOf = (email) => [...subscriptions.values()].filter((s) => s.customer_email === email);
   const latestSubscription = (email) => subscriptionsOf(email).sort((a, b) => b.seq - a.seq)[0] ?? null;
@@ -254,6 +255,15 @@ export function createStore({ products, plans, gateway }) {
       const customer_email = canonicalEmail(rawEmail);
       const sub = latestSubscription(customer_email);
       return sub ? { customer_email, status: sub.status, plan_id: sub.plan_id } : { customer_email, status: 'none', plan_id: null };
+    },
+    // Upserts the migrated customers and their stable legacy subscriptions. A rerun keeps each legacy
+    // subscription's place in the creation order, so it never becomes newer than a live one.
+    applyLegacyMigration(migration) {
+      for (const [email, customer] of migration.customers) customers.set(email, customer);
+      for (const legacy of migration.subscriptions) {
+        const existing = subscriptions.get(legacy.subscription_id);
+        subscriptions.set(legacy.subscription_id, { ...legacy, seq: existing?.seq ?? ++subscriptionSeq });
+      }
     },
     listPlans: () => [...plans.values()].filter((p) => p.active).map(publicPlan),
   };
